@@ -27,6 +27,11 @@ $groups    = array(
 		'keys'  => array( 'comment_notify', 'comment_moderation' ),
 	),
 	array(
+		'label' => __( '更新通知', 'wp-simple-mail' ),
+		'tone'  => 'amber',
+		'keys'  => array( 'core_update', 'plugin_update', 'theme_update', 'plugin_theme_update' ),
+	),
+	array(
 		'label' => __( '全局', 'wp-simple-mail' ),
 		'tone'  => 'purple',
 		'keys'  => array( 'wrapper' ),
@@ -38,7 +43,7 @@ $first_tab = 'new_user';
 	<h1><?php esc_html_e( '邮件模板', 'wp-simple-mail' ); ?></h1>
 	<?php $this->render_notice(); ?>
 	<?php settings_errors( WPSM_Settings::OPTION ); ?>
-	<p class="wpsm-muted"><?php esc_html_e( '模板只影响 WordPress 默认事务邮件。留空的主题或正文会继续使用 WordPress 原文；变量在发送时替换，并以安全转义后的文本插入。模板正文支持 HTML，会以 HTML 邮件发送。', 'wp-simple-mail' ); ?></p>
+	<p class="wpsm-muted"><?php esc_html_e( '模板只影响 WordPress 默认事务邮件与更新通知。留空的主题或正文会继续使用 WordPress 原文；变量在发送时替换，并以安全转义后的文本插入。模板正文支持 HTML，会以 HTML 邮件发送。', 'wp-simple-mail' ); ?></p>
 	<form method="post" action="<?php echo esc_url( admin_url( 'options.php' ) ); ?>">
 		<?php settings_fields( 'wpsm_settings_group' ); ?>
 		<input type="hidden" name="wpsm_settings[form]" value="templates">

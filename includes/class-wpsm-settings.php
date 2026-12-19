@@ -61,6 +61,9 @@ final class WPSM_Settings {
 			'outlook_tenant'        => 'common',
 			'auto_retry'            => 0,
 			'retention_days'        => 30,
+			'delay_enabled'         => 1,
+			'delay_min'             => 5,
+			'delay_max'             => 60,
 			'templates'             => array(),
 			'wrapper'               => array(
 				'enabled'        => 0,
@@ -302,10 +305,11 @@ final class WPSM_Settings {
 			return $clean;
 		}
 
-		$clean['enabled']    = empty( $input['enabled'] ) ? 0 : 1;
-		$clean['force_from'] = empty( $input['force_from'] ) ? 0 : 1;
-		$clean['smtp_auth']  = empty( $input['smtp_auth'] ) ? 0 : 1;
-		$clean['auto_retry'] = empty( $input['auto_retry'] ) ? 0 : 1;
+		$clean['enabled']       = empty( $input['enabled'] ) ? 0 : 1;
+		$clean['force_from']    = empty( $input['force_from'] ) ? 0 : 1;
+		$clean['smtp_auth']     = empty( $input['smtp_auth'] ) ? 0 : 1;
+		$clean['auto_retry']    = empty( $input['auto_retry'] ) ? 0 : 1;
+		$clean['delay_enabled'] = empty( $input['delay_enabled'] ) ? 0 : 1;
 
 		$channel = isset( $input['channel'] ) ? sanitize_key( $input['channel'] ) : $current['channel'];
 		if ( isset( self::channels()[ $channel ] ) ) {
@@ -385,6 +389,23 @@ final class WPSM_Settings {
 		} else {
 			$clean['retention_days'] = $retention;
 		}
+
+		$delay_min = isset( $input['delay_min'] ) ? absint( $input['delay_min'] ) : (int) $current['delay_min'];
+		if ( $delay_min < 1 || $delay_min > 300 ) {
+			add_settings_error( self::OPTION, 'wpsm_delay_min', __( '随机延迟开始秒数必须在 1 到 300 之间（推荐 5–120 秒），已保留原值。', 'wp-simple-mail' ) );
+			$delay_min = (int) $current['delay_min'];
+		}
+		$delay_max = isset( $input['delay_max'] ) ? absint( $input['delay_max'] ) : (int) $current['delay_max'];
+		if ( $delay_max < 1 || $delay_max > 300 ) {
+			add_settings_error( self::OPTION, 'wpsm_delay_max', __( '随机延迟结束秒数必须在 1 到 300 之间（推荐 5–120 秒），已保留原值。', 'wp-simple-mail' ) );
+			$delay_max = (int) $current['delay_max'];
+		}
+		if ( $delay_max < $delay_min ) {
+			add_settings_error( self::OPTION, 'wpsm_delay_range', __( '随机延迟结束秒数不能小于开始秒数，已自动调整为开始秒数。', 'wp-simple-mail' ) );
+			$delay_max = $delay_min;
+		}
+		$clean['delay_min'] = $delay_min;
+		$clean['delay_max'] = $delay_max;
 
 		foreach ( array( 'smtp_password', 'gmail_client_secret', 'outlook_client_secret' ) as $key ) {
 			if ( ! empty( $input[ 'clear_' . $key ] ) ) {

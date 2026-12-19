@@ -124,6 +124,31 @@ final class WPSM_Log_Repository {
 	}
 
 	/**
+	 * 将邮件标记为待延迟发送并保存加密负载。
+	 *
+	 * @param int    $id 参数.
+	 * @param string $payload 参数.
+	 */
+	public function mark_queued( int $id, string $payload ): void {
+		global $wpdb;
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- 日志状态需即时写入。
+		$wpdb->update(
+			$this->table,
+			array(
+				'payload'       => $payload,
+				'status'        => 'pending',
+				'error'         => '',
+				'next_retry_at' => null,
+				'updated_at'    => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array( 'id' => $id ),
+			array( '%s', '%s', '%s', null, '%s' ),
+			array( '%d' )
+		);
+	}
+
+	/**
 	 * 方法 mark_sent。
 	 *
 	 * @param int    $id 参数.
@@ -268,6 +293,23 @@ final class WPSM_Log_Repository {
 
 		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- 查询已通过 prepare() 处理。
 		return 1 === $wpdb->query( $wpdb->prepare( $sql, $auto_increment, gmdate( 'Y-m-d H:i:s' ), $id ) );
+	}
+
+	/**
+	 * 取得延迟邮件发送锁，将待发送队列邮件标记为发送中。
+	 *
+	 * @param int $id 参数.
+	 * @return bool
+	 */
+	public function acquire_queue_lock( int $id ): bool {
+		global $wpdb;
+
+		$sql = "UPDATE {$this->table}
+            SET status = 'sending', error = '', next_retry_at = NULL, updated_at = %s
+            WHERE id = %d AND status = 'pending' AND payload IS NOT NULL AND payload <> ''";
+
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.NotPrepared -- 查询已通过 prepare() 处理。
+		return 1 === $wpdb->query( $wpdb->prepare( $sql, gmdate( 'Y-m-d H:i:s' ), $id ) );
 	}
 
 	/**

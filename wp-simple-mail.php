@@ -2,7 +2,7 @@
 /**
  * Plugin Name: 邮擎
  * Description: 多通道邮件发送、OAuth 授权、邮件日志、失败重发与连接诊断。
- * Version:     1.5.0
+ * Version:     1.7.0
  * Requires at least: 6.4
  * Requires PHP: 8.0
  * Author:      老九
@@ -17,7 +17,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'WPSM_VERSION', '1.5.0' );
+define( 'WPSM_VERSION', '1.7.0' );
 define( 'WPSM_FILE', __FILE__ );
 define( 'WPSM_DIR', plugin_dir_path( __FILE__ ) );
 define( 'WPSM_URL', plugin_dir_url( __FILE__ ) );

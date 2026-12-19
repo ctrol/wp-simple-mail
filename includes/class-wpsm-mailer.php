@@ -102,6 +102,8 @@ final class WPSM_Mailer {
 	 */
 	public function register_hooks(): void {
 		add_filter( 'wp_mail', array( $this, 'capture_mail' ), 999 );
+		add_filter( 'pre_wp_mail', array( $this, 'maybe_delay' ), 999, 2 );
+		add_action( 'wpsm_send_queued_email', array( $this, 'send_queued_email' ) );
 		add_filter( 'wp_mail_from', array( $this, 'filter_from_email' ), 999 );
 		add_filter( 'wp_mail_from_name', array( $this, 'filter_from_name' ), 999 );
 		add_action( 'phpmailer_init', array( $this, 'configure' ), 999 );
@@ -132,6 +134,107 @@ final class WPSM_Mailer {
 		}
 
 		return $atts;
+	}
+
+	/**
+	 * 将自动触发的邮件加入延迟发送队列。
+	 *
+	 * @param mixed $preempt 参数.
+	 * @param mixed $atts 参数.
+	 * @return mixed
+	 */
+	public function maybe_delay( $preempt, $atts ) {
+		if ( null !== $preempt || ! is_array( $atts ) || ! $this->should_delay() ) {
+			return $preempt;
+		}
+
+		$delay = $this->random_delay();
+		if ( $delay < 1 ) {
+			return $preempt;
+		}
+
+		try {
+			$json = wp_json_encode(
+				array(
+					'to'          => $atts['to'] ?? '',
+					'subject'     => $atts['subject'] ?? '',
+					'message'     => $atts['message'] ?? '',
+					'headers'     => $this->safe_headers( $atts['headers'] ?? array() ),
+					'attachments' => $this->safe_attachments( $atts['attachments'] ?? array() ),
+				)
+			);
+			if ( ! is_string( $json ) ) {
+				return $preempt;
+			}
+			$payload = $this->crypto->encrypt( $json );
+		} catch ( RuntimeException $exception ) {
+			return $preempt;
+		}
+
+		$scheduled = wp_schedule_single_event( time() + $delay, 'wpsm_send_queued_email', array( $this->current_log_id ) );
+		if ( ! $scheduled || is_wp_error( $scheduled ) ) {
+			return $preempt;
+		}
+
+		$this->logs->mark_queued( $this->current_log_id, $payload );
+		$this->reset_context();
+
+		return true;
+	}
+
+	/**
+	 * 发送延迟队列中的邮件。
+	 *
+	 * @param int $log_id 参数.
+	 */
+	public function send_queued_email( int $log_id ): void {
+		$log = $this->logs->get( $log_id );
+		if ( ! $log || 'pending' !== (string) $log['status'] || '' === (string) ( $log['payload'] ?? '' ) ) {
+			return;
+		}
+
+		$channel = (string) ( $log['channel'] ?? '' );
+		if ( ! $this->settings->get( 'enabled' ) ) {
+			$this->logs->mark_failed( $log_id, $channel, __( '插件通道未启用，延迟邮件未发送。', 'wp-simple-mail' ), (string) $log['payload'], null );
+			return;
+		}
+
+		$json    = $this->crypto->decrypt( (string) $log['payload'] );
+		$payload = '' !== $json ? json_decode( $json, true ) : null;
+		if ( ! is_array( $payload ) || empty( $payload['to'] ) || ! array_key_exists( 'message', $payload ) ) {
+			$this->logs->mark_failed( $log_id, $channel, __( '延迟邮件内容无法解密或已失效，邮件未发送。', 'wp-simple-mail' ), '', null );
+			return;
+		}
+
+		$attachments = $payload['attachments'] ?? array();
+		if ( ! is_array( $attachments ) ) {
+			$attachments = array();
+		}
+		foreach ( $attachments as $path ) {
+			if ( ! is_string( $path ) || ! is_readable( $path ) || ! is_file( $path ) ) {
+				$this->logs->mark_failed( $log_id, $channel, __( '原附件已不存在或不可读，延迟邮件未发送。', 'wp-simple-mail' ), (string) $log['payload'], null );
+				return;
+			}
+		}
+
+		if ( ! $this->logs->acquire_queue_lock( $log_id ) ) {
+			return;
+		}
+
+		$this->begin_queued_send( $log_id );
+		$sent = wp_mail(
+			$payload['to'],
+			(string) ( $payload['subject'] ?? '' ),
+			(string) $payload['message'],
+			$payload['headers'] ?? array(),
+			$attachments
+		);
+
+		if ( ! $sent && null !== $this->current_atts ) {
+			$error = '' !== $this->last_error ? $this->last_error : __( '延迟邮件发送失败。', 'wp-simple-mail' );
+			$this->logs->mark_failed( $log_id, $this->current_channel, $error, (string) $log['payload'], null );
+			$this->reset_context();
+		}
 	}
 
 	/**
@@ -293,6 +396,16 @@ final class WPSM_Mailer {
 	}
 
 	/**
+	 * 开始发送延迟队列中的邮件，复用原日志且不再次进入延迟队列。
+	 *
+	 * @param int $id 参数.
+	 */
+	public function begin_queued_send( int $id ): void {
+		$this->retry_log_id = $id;
+		$this->test_mode    = false;
+	}
+
+	/**
 	 * 方法 send_test。
 	 *
 	 * @param string $recipient 参数.
@@ -398,6 +511,34 @@ final class WPSM_Mailer {
 	}
 
 	/**
+	 * 当前邮件是否应进入延迟发送队列。
+	 *
+	 * @return bool
+	 */
+	private function should_delay(): bool {
+		if ( $this->test_mode || $this->retry_log_id > 0 ) {
+			return false;
+		}
+		if ( ! $this->settings->get( 'enabled' ) || ! $this->settings->get( 'delay_enabled', 1 ) ) {
+			return false;
+		}
+
+		return null !== $this->current_atts && $this->current_log_id > 0;
+	}
+
+	/**
+	 * 计算当前邮件的随机延迟秒数。
+	 *
+	 * @return int
+	 */
+	private function random_delay(): int {
+		$min = max( 1, (int) $this->settings->get( 'delay_min', 5 ) );
+		$max = max( $min, (int) $this->settings->get( 'delay_max', 60 ) );
+
+		return (int) wp_rand( $min, $max );
+	}
+
+	/**
 	 * 方法 safe_headers。
 	 *
 	 * @param mixed $headers 参数.
@@ -434,6 +575,9 @@ final class WPSM_Mailer {
 	 * @return array
 	 */
 	private function safe_attachments( $attachments ): array {
+		if ( is_string( $attachments ) ) {
+			$attachments = explode( "\n", str_replace( "\r\n", "\n", $attachments ) );
+		}
 		if ( ! is_array( $attachments ) ) {
 			return array();
 		}

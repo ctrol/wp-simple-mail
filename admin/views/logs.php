@@ -12,7 +12,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 <div class="wrap">
 	<h1><?php esc_html_e( '邮件日志', 'wp-simple-mail' ); ?></h1>
 	<?php $this->render_notice(); ?>
-	<p class="wpsm-muted"><?php esc_html_e( '成功邮件仅保留元数据；失败邮件正文加密保存，重发成功后自动清除。', 'wp-simple-mail' ); ?></p>
+	<p class="wpsm-muted"><?php esc_html_e( '成功邮件仅保留元数据；待发送和失败邮件正文加密保存，发送成功后自动清除。', 'wp-simple-mail' ); ?></p>
 	<div class="wpsm-actions">
 		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
 			<input type="hidden" name="action" value="wpsm_cleanup_now">

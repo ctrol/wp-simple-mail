@@ -122,6 +122,18 @@ function admin_url(string $path = ''): string
 {
     return 'https://example.test/wp-admin/' . $path;
 }
+function network_admin_url(string $path = ''): string
+{
+    return 'https://example.test/wp-admin/network/' . $path;
+}
+function get_bloginfo(string $show = ''): string
+{
+    return 'version' === $show ? '6.4.3' : '';
+}
+function is_wp_error($value): bool
+{
+    return $value instanceof WP_Error;
+}
 function add_query_arg(array $args, string $url): string
 {
     return $url . (str_contains($url, '?') ? '&' : '?') . http_build_query($args);
@@ -286,6 +298,9 @@ $check(WPSM_Retry::delay_for(3) === 1800, '超出上限后的延迟应安全回�
 $check(WPSM_Settings::defaults()['enabled'] === 0, '插件通道默认不应启用。');
 $check(WPSM_Settings::defaults()['auto_retry'] === 0, '自动重试默认必须关闭。');
 $check(WPSM_Settings::defaults()['retention_days'] === 30, '日志默认保留 30 天。');
+$check(WPSM_Settings::defaults()['delay_enabled'] === 1, '延迟投递默认应启用。');
+$check(WPSM_Settings::defaults()['delay_min'] === 5, '延迟投递默认最小延迟应为 5 秒。');
+$check(WPSM_Settings::defaults()['delay_max'] === 60, '延迟投递默认最大延迟应为 60 秒。');
 $check(array_map('strval', array_keys(WPSM_Settings::channels())) === array('php', 'gmail', 'outlook', 'smtp'), '邮件通道列表不符合设计。');
 $check(isset(WPSM_Settings::smtp_presets()['163']), '前置条件：163 必须作为 SMTP 预设存在。');
 
@@ -295,6 +310,13 @@ $check('php' === $invalid['channel'], '无效通道必须保留原值。');
 $check(465 === $invalid['smtp_port'], '无效端口必须保留原值。');
 $check('ssl' === $invalid['smtp_encryption'], '无效加密方式必须保留原值。');
 $check(30 === $invalid['retention_days'], '无效保留期必须保留原值。');
+
+$delay_saved = $settings->sanitize(array('delay_enabled' => 1, 'delay_min' => 10, 'delay_max' => 120));
+$check(1 === $delay_saved['delay_enabled'] && 10 === (int) $delay_saved['delay_min'] && 120 === (int) $delay_saved['delay_max'], '自定义随机延迟范围未正确保存。');
+$delay_off = $settings->sanitize(array('delay_min' => 5, 'delay_max' => 60));
+$check(0 === $delay_off['delay_enabled'], '未勾选时延迟投递必须关闭。');
+$delay_swap = $settings->sanitize(array('delay_enabled' => 1, 'delay_min' => 90, 'delay_max' => 30));
+$check(90 === (int) $delay_swap['delay_min'] && 90 === (int) $delay_swap['delay_max'], '最大延迟小于最小延迟时应自动调整为相同值。');
 
 $preset_saved = $settings->sanitize(array('channel' => 'smtp', 'smtp_preset' => 'qq', 'smtp_host' => '', 'smtp_port' => '', 'smtp_encryption' => ''));
 $check('qq' === $preset_saved['smtp_preset'], '服务商预设必须被保存。');
@@ -354,6 +376,14 @@ $sent = $logs->get($log_id);
 $check('sent' === $sent['status'] && null === $sent['payload'] && null === $sent['next_retry_at'], '成功后必须清除正文和重试时间。');
 $check(null === $GLOBALS['wpdb']->last_formats[1] && null === $GLOBALS['wpdb']->last_formats[4], '成功清理字段必须使用 NULL 格式。');
 
+$queued_log_id = $logs->start(array('to' => 'delay@example.com', 'subject' => '延迟', 'message' => $plain, 'headers' => array(), 'attachments' => array()), 'smtp');
+$logs->mark_queued($queued_log_id, $encrypted);
+$queued = $logs->get($queued_log_id);
+$check('pending' === $queued['status'] && $encrypted === $queued['payload'], '延迟队列邮件必须保存待发送状态和加密负载。');
+$logs->mark_sent($queued_log_id, 'smtp');
+$queued_sent = $logs->get($queued_log_id);
+$check('sent' === $queued_sent['status'] && null === $queued_sent['payload'], '延迟邮件发送成功后必须清除加密负载。');
+
 $GLOBALS['wpsm_test_options'][WPSM_Settings::OPTION] = array_merge(
     WPSM_Settings::defaults(),
     array(
@@ -389,7 +419,7 @@ $oauth = new WPSM_OAuth($settings, $crypto);
 $stale = $oauth->get_access_token('gmail');
 $check($stale instanceof WP_Error && 'wpsm_oauth_client' === $stale->get_error_code(), 'Client ID 变更后必须要求重新授权。');
 
-$check(8 === count(WPSM_Templates::scenarios()), '内置模板场景数量不正确。');
+$check(12 === count(WPSM_Templates::scenarios()), '内置模板场景数量不正确。');
 $GLOBALS['wpsm_test_options'][WPSM_Settings::OPTION] = array_merge(
     WPSM_Settings::defaults(),
     array(
@@ -421,7 +451,7 @@ $saved_templates = $settings->sanitize(array(
 ));
 $check(1 === $saved_templates['enabled'] && 1 === $saved_templates['auto_retry'], '保存模板不得关闭插件或自动重试。');
 $check(isset($saved_templates['templates']['new_user']) && !isset($saved_templates['templates']['unknown']), '模板场景必须按白名单保存。');
-$check(8 === count($saved_templates['templates']), '未填写的场景也应保留空模板。');
+$check(12 === count($saved_templates['templates']), '未填写的场景也应保留空模板。');
 $check('主题 {{user_login}}' === $saved_templates['templates']['new_user']['subject'], '模板主题保存不正确。');
 $check(1 === $saved_templates['wrapper']['enabled'], '页脚包裹设置未保存。');
 $check(0 === $saved_templates['wrapper']['header_enabled'] && 0 === $saved_templates['wrapper']['footer_enabled'], '未勾选时页眉页脚开关应关闭。');
@@ -450,5 +480,55 @@ $settings = new WPSM_Settings();
 $templates = new WPSM_Templates($settings);
 $no_wrapper = $templates->apply_wrapper(array('message' => '<p>正文</p>', 'headers' => array()));
 $check(!str_contains($no_wrapper['message'], '<!-- wpsm-wrapper -->'), '页眉页脚都关闭时不应包裹。');
+
+$GLOBALS['wpsm_test_options']['blogname'] = '示例站点';
+$GLOBALS['wpsm_test_options'][WPSM_Settings::OPTION]['templates'] = array(
+    'core_update'         => array('enabled' => 1, 'subject' => '核心 {{version}} {{update_type_label}}', 'body' => '<p>{{current_version}} → {{version}}</p><p>{{result_message}}</p><p>{{original_body}}</p>'),
+    'plugin_update'       => array('enabled' => 1, 'subject' => '插件 {{update_type_label}}', 'body' => '<p>P:{{updated_plugins}}|{{failed_plugins}}</p>'),
+    'theme_update'        => array('enabled' => 1, 'subject' => '主题 {{update_type_label}}', 'body' => '<p>T:{{updated_themes}}|{{failed_themes}}</p>'),
+    'plugin_theme_update' => array('enabled' => 1, 'subject' => '合并 {{update_type_label}}', 'body' => '<p>C:{{updated_plugins}}{{updated_themes}}</p>'),
+);
+$settings  = new WPSM_Settings();
+$templates = new WPSM_Templates($settings);
+$update_email = array('to' => 'admin@example.com', 'subject' => '原始主题', 'body' => "第一行\n第二行", 'headers' => '');
+$core_offer   = (object) array('current' => '6.7.1');
+$core_result  = $templates->core_update_email($update_email, 'manual', $core_offer, null);
+$check('核心 6.7.1 有可用更新' === $core_result['subject'], '核心更新可用通知主题模板未生效。');
+$check(false !== strpos((string) $core_result['body'], '6.4.3 → 6.7.1'), '核心更新版本变量未替换。');
+$check(false !== strpos((string) $core_result['body'], '第一行<br />'), '核心更新原始正文未转换换行。');
+$check(false !== stripos(implode("\n", (array) $core_result['headers']), 'text/html'), '核心更新模板应添加 HTML 邮件头。');
+
+$error_result = $templates->core_update_email($update_email, 'fail', $core_offer, new WP_Error('update_failed', '复制文件失败'));
+$check(false !== strpos((string) $error_result['body'], 'update_failed 复制文件失败'), '核心更新错误信息变量未替换。');
+$check(false !== strpos((string) $error_result['subject'], '自动更新失败'), '核心更新失败标签不正确。');
+
+$plugin_item = (object) array(
+    'name' => '示例 &amp; 插件',
+    'item' => (object) array('current_version' => '1.0.0', 'new_version' => '1.1.0'),
+);
+$theme_item  = (object) array(
+    'name' => '示例主题',
+    'item' => (object) array('current_version' => '2.0.0', 'new_version' => '2.1.0'),
+);
+$plugin_result = $templates->plugin_theme_update_email($update_email, 'success', array('plugin' => array($plugin_item)), array());
+$check('插件 成功' === $plugin_result['subject'], '插件更新模板选择不正确。');
+$check(false !== strpos((string) $plugin_result['body'], '示例 &amp; 插件（1.0.0 → 1.1.0）'), '插件更新列表未转义或未渲染。');
+$check(false === strpos((string) $plugin_result['body'], '示例主题'), '仅插件更新时不应出现主题模板内容。');
+
+$theme_result = $templates->plugin_theme_update_email($update_email, 'success', array('theme' => array($theme_item)), array());
+$check('主题 成功' === $theme_result['subject'], '主题更新模板选择不正确。');
+$check(false !== strpos((string) $theme_result['body'], '示例主题（2.0.0 → 2.1.0）'), '主题更新列表未渲染。');
+
+$combined_result = $templates->plugin_theme_update_email(
+    $update_email,
+    'mixed',
+    array('plugin' => array($plugin_item), 'theme' => array($theme_item)),
+    array()
+);
+$check('合并 部分成功' === $combined_result['subject'], '插件与主题合并更新模板选择不正确。');
+$check(false !== strpos((string) $combined_result['body'], '示例插件') || false !== strpos((string) $combined_result['body'], '示例 &amp; 插件'), '合并更新缺少插件列表。');
+$check(false !== strpos((string) $combined_result['body'], '示例主题'), '合并更新缺少主题列表。');
+$no_updates = $templates->plugin_theme_update_email($update_email, 'success', array(), array());
+$check($no_updates === $update_email, '没有更新项目时不应替换原始邮件。');
 
 echo "邮擎基础测试通过：{$checks} 项。\n";

@@ -94,5 +94,6 @@ final class WPSM_Plugin {
 	public static function deactivate(): void {
 		wp_clear_scheduled_hook( 'wpsm_cleanup_logs' );
 		wp_clear_scheduled_hook( 'wpsm_retry_email' );
+		wp_clear_scheduled_hook( 'wpsm_send_queued_email' );
 	}
 }

@@ -60,6 +60,11 @@ $groups    = array(
 				'main' => __( '日志与重试', 'wp-simple-mail' ),
 				'sub'  => __( '记录、保留与自动重试', 'wp-simple-mail' ),
 			),
+			array(
+				'key'  => 'delivery',
+				'main' => __( '延迟投递', 'wp-simple-mail' ),
+				'sub'  => __( '随机延迟、错峰发送', 'wp-simple-mail' ),
+			),
 		),
 	),
 );
@@ -197,7 +202,26 @@ $first_tab = 'general';
 					<h2><?php esc_html_e( '日志与重试', 'wp-simple-mail' ); ?></h2>
 					<table class="form-table" role="presentation">
 						<tr><th scope="row"><?php esc_html_e( '自动重试', 'wp-simple-mail' ); ?></th><td><label><input type="checkbox" name="wpsm_settings[auto_retry]" value="1" <?php checked( (int) $settings['auto_retry'], 1 ); ?>> <?php esc_html_e( '失败后最多自动重试 3 次（5、15、30 分钟）', 'wp-simple-mail' ); ?></label><p class="description"><?php echo wp_kses_post( __( '<strong>默认关闭。</strong>SMTP 超时可能已实际投递，重试存在重复邮件风险。', 'wp-simple-mail' ) ); ?></p></td></tr>
-						<tr><th scope="row"><label for="wpsm-retention"><?php esc_html_e( '日志保留天数', 'wp-simple-mail' ); ?></label></th><td><input class="small-text" type="number" min="1" max="3650" id="wpsm-retention" name="wpsm_settings[retention_days]" value="<?php echo esc_attr( (string) ( $settings['retention_days'] ?? '' ) ); ?>"><p class="description"><?php esc_html_e( '默认 30 天。成功邮件不保存正文；失败正文加密保存，并在重发成功或到期清理后删除。', 'wp-simple-mail' ); ?></p></td></tr>
+						<tr><th scope="row"><label for="wpsm-retention"><?php esc_html_e( '日志保留天数', 'wp-simple-mail' ); ?></label></th><td><input class="small-text" type="number" min="1" max="3650" id="wpsm-retention" name="wpsm_settings[retention_days]" value="<?php echo esc_attr( (string) ( $settings['retention_days'] ?? '' ) ); ?>"><p class="description"><?php esc_html_e( '默认 30 天。成功邮件不保存正文；待发送和失败正文加密保存，并在发送成功或到期清理后删除。', 'wp-simple-mail' ); ?></p></td></tr>
+					</table>
+				</div>
+
+				<div class="wpsm-panel" id="wpsm-tab-delivery" data-wpsm-tab-panel="delivery" hidden>
+					<h2><?php esc_html_e( '延迟投递', 'wp-simple-mail' ); ?></h2>
+					<p class="description"><?php esc_html_e( '自动触发的邮件会先进入待发送队列，在随机延迟后通过 WP-Cron 发送，用于错开多个站点使用同一邮箱账号时的并发认证；测试邮件和手工重发立即发送。', 'wp-simple-mail' ); ?></p>
+					<table class="form-table" role="presentation">
+						<tr>
+							<th scope="row"><?php esc_html_e( '启用延迟投递', 'wp-simple-mail' ); ?></th>
+							<td><label><input type="checkbox" name="wpsm_settings[delay_enabled]" value="1" <?php checked( (int) ( $settings['delay_enabled'] ?? 1 ), 1 ); ?>> <?php esc_html_e( '对自动触发的邮件随机延迟发送', 'wp-simple-mail' ); ?></label><p class="description"><?php esc_html_e( '关闭后所有邮件立即尝试发送。', 'wp-simple-mail' ); ?></p></td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="wpsm-delay-min"><?php esc_html_e( '最小延迟（秒）', 'wp-simple-mail' ); ?></label></th>
+							<td><input class="small-text" type="number" min="1" max="300" id="wpsm-delay-min" name="wpsm_settings[delay_min]" value="<?php echo esc_attr( (string) ( $settings['delay_min'] ?? 5 ) ); ?>"><p class="description"><?php esc_html_e( '每封邮件会在最小与最大延迟之间随机等待，推荐范围 5–120 秒；默认 5–60 秒。', 'wp-simple-mail' ); ?></p></td>
+						</tr>
+						<tr>
+							<th scope="row"><label for="wpsm-delay-max"><?php esc_html_e( '最大延迟（秒）', 'wp-simple-mail' ); ?></label></th>
+							<td><input class="small-text" type="number" min="1" max="300" id="wpsm-delay-max" name="wpsm_settings[delay_max]" value="<?php echo esc_attr( (string) ( $settings['delay_max'] ?? 60 ) ); ?>"><p class="description"><?php esc_html_e( '延迟投递依赖 WP-Cron 执行，请确保站点定时任务正常运行。', 'wp-simple-mail' ); ?></p></td>
+						</tr>
 					</table>
 				</div>
 
